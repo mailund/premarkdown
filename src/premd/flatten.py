@@ -24,6 +24,31 @@ def _add_to_stack(stack, filename):
 	yield stack
 	stack.pop()
 
+def _document_lines(stream):
+	"""Mark a complete leading Pandoc YAML block, preserving source positions."""
+	lines = enumerate(stream)
+	first = next(lines, None)
+	if first is None:
+		return
+
+	pending = [first]
+	is_header = False
+	if first[1].rstrip() == '---':
+		for lineno, line in lines:
+			pending.append((lineno, line))
+			# A blank line after a horizontal rule is ordinary Markdown.
+			if lineno == 1 and not line.strip():
+				break
+			if line.rstrip() in ('---', '...'):
+				is_header = True
+				break
+
+	for lineno, line in pending:
+		yield lineno, line, is_header
+	for lineno, line in lines:
+		yield lineno, line, False
+
+
 def flatten(filename, run_plugins = True, stack = None):
 	"""
 	Recursively scan through files and yield all lines, 
@@ -34,7 +59,7 @@ def flatten(filename, run_plugins = True, stack = None):
 		stack = []
 	
 	with _add_to_stack(stack, filename) as stack, open(filename) as stream:
-		for lineno, line in enumerate(stream):
+		for lineno, line, in_header in _document_lines(stream):
 			# always get rid of trailing space (including newline)
 			line = line.rstrip()
 
@@ -87,7 +112,7 @@ def flatten(filename, run_plugins = True, stack = None):
 				# do not continue, we want the figure text to be
 				# included in the summaries
 
-			if run_plugins:
+			if run_plugins and not in_header:
 				for observer in plugins.observer_plugins:
 					observer.observe_line(filename, lineno, line)
 				
